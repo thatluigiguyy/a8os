@@ -148,6 +148,60 @@ static NSArray<A8App *> *A8LoadApps(void) {
 }
 @end
 
+#pragma mark - Our own Liquid Glass top bar
+
+@interface A8TopBar : UIView
+@property (nonatomic, strong) UILabel *time;
+@property (nonatomic, strong) UILabel *date;
+@property (nonatomic, strong) UILabel *batt;
+@property (nonatomic, strong) UIImageView *battIcon;
+@end
+@implementation A8TopBar
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterialDark]];
+        glass.frame = self.bounds; glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        glass.userInteractionEnabled = NO; [self addSubview:glass];
+
+        self.time = [UILabel new]; self.time.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]; self.time.textColor = [UIColor whiteColor];
+        self.date = [UILabel new]; self.date.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]; self.date.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.6];
+        UIImageView *wifi = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"wifi"]]; wifi.tintColor = [UIColor whiteColor]; wifi.contentMode = UIViewContentModeScaleAspectFit;
+        self.battIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"battery.100"]]; self.battIcon.contentMode = UIViewContentModeScaleAspectFit;
+        self.batt = [UILabel new]; self.batt.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]; self.batt.textColor = [UIColor whiteColor];
+        for (UIView *v in @[self.time, self.date, wifi, self.battIcon, self.batt]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:v]; }
+        [NSLayoutConstraint activateConstraints:@[
+            [self.time.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:24],
+            [self.time.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-5],
+            [self.date.leadingAnchor constraintEqualToAnchor:self.time.trailingAnchor constant:12],
+            [self.date.centerYAnchor constraintEqualToAnchor:self.time.centerYAnchor],
+            [self.batt.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-24],
+            [self.batt.centerYAnchor constraintEqualToAnchor:self.time.centerYAnchor],
+            [self.battIcon.trailingAnchor constraintEqualToAnchor:self.batt.leadingAnchor constant:-6],
+            [self.battIcon.centerYAnchor constraintEqualToAnchor:self.time.centerYAnchor],
+            [self.battIcon.widthAnchor constraintEqualToConstant:26], [self.battIcon.heightAnchor constraintEqualToConstant:15],
+            [wifi.trailingAnchor constraintEqualToAnchor:self.battIcon.leadingAnchor constant:-12],
+            [wifi.centerYAnchor constraintEqualToAnchor:self.time.centerYAnchor],
+            [wifi.widthAnchor constraintEqualToConstant:20], [wifi.heightAnchor constraintEqualToConstant:15],
+        ]];
+        [UIDevice currentDevice].batteryMonitoringEnabled = YES;
+        [self tick];
+        [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    }
+    return self;
+}
+- (void)tick {
+    static NSDateFormatter *tf, *df;
+    if (!tf) { tf = [NSDateFormatter new]; tf.dateFormat = @"h:mm"; df = [NSDateFormatter new]; df.dateFormat = @"EEE, MMM d"; }
+    NSDate *n = [NSDate date]; self.time.text = [tf stringFromDate:n]; self.date.text = [df stringFromDate:n];
+    float lvl = [UIDevice currentDevice].batteryLevel; int pct = lvl < 0 ? 0 : (int)roundf(lvl * 100);
+    self.batt.text = [NSString stringWithFormat:@"%d%%", pct];
+    NSString *sym = pct > 90 ? @"battery.100" : pct > 55 ? @"battery.75" : pct > 30 ? @"battery.50" : pct > 10 ? @"battery.25" : @"battery.0";
+    self.battIcon.image = [UIImage systemImageNamed:sym];
+    BOOL charging = [UIDevice currentDevice].batteryState == UIDeviceBatteryStateCharging || [UIDevice currentDevice].batteryState == UIDeviceBatteryStateFull;
+    self.battIcon.tintColor = charging ? A8Lime() : (pct <= 15 ? [UIColor redColor] : [UIColor whiteColor]);
+}
+@end
+
 #pragma mark - The A8OS overlay (home + setup live here)
 
 @interface A8Overlay : UIView <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UITextFieldDelegate>
@@ -172,6 +226,7 @@ static NSArray<A8App *> *A8LoadApps(void) {
         [self buildSky];
         [self buildHeader];
         [self buildGrid];
+        [self buildTopBar];
         self.apps = A8LoadApps();
         [self.grid reloadData];
         [self startClock];
@@ -252,9 +307,21 @@ static NSArray<A8App *> *A8LoadApps(void) {
 
     [NSLayoutConstraint activateConstraints:@[
         [self.clock.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-        [self.clock.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor constant:22],
+        [self.clock.topAnchor constraintEqualToAnchor:self.topAnchor constant:58],
         [self.hello.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
         [self.hello.topAnchor constraintEqualToAnchor:self.clock.bottomAnchor constant:-2],
+    ]];
+}
+
+- (void)buildTopBar {
+    A8TopBar *bar = [[A8TopBar alloc] initWithFrame:CGRectZero];
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:bar];
+    [NSLayoutConstraint activateConstraints:@[
+        [bar.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [bar.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [bar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [bar.heightAnchor constraintEqualToConstant:44],
     ]];
 }
 
@@ -282,7 +349,7 @@ static NSArray<A8App *> *A8LoadApps(void) {
     [self.grid registerClass:[A8Tile class] forCellWithReuseIdentifier:@"tile"];
     self.grid.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:self.grid];
     [NSLayoutConstraint activateConstraints:@[
-        [self.grid.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor constant:142],
+        [self.grid.topAnchor constraintEqualToAnchor:self.topAnchor constant:168],
         [self.grid.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.grid.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [self.grid.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
@@ -428,12 +495,46 @@ static void A8Hook(Class c, SEL s, IMP (^wrap)(IMP old)) {
 
 __attribute__((constructor)) static void A8Start(void) {
     @autoreleasepool {
+        // 1) Put A8OS over the home screen, and hide Apple's status bar there.
         for (NSString *name in @[@"SBHomeScreenViewController", @"SBRootFolderController"]) {
             Class c = NSClassFromString(name); if (!c || ![c isSubclassOfClass:UIViewController.class]) continue;
             SEL seen = @selector(viewDidAppear:);
             A8Hook(c, seen, ^IMP(IMP old) { return imp_implementationWithBlock(^(UIViewController *me, BOOL slowly) {
                 ((void (*)(id, SEL, BOOL))old)(me, seen, slowly);
                 [A8Mount.shared moveInto:me.view];
+                [me setNeedsStatusBarAppearanceUpdate];
+            }); });
+            SEL hidden = @selector(prefersStatusBarHidden);
+            A8Hook(c, hidden, ^IMP(IMP old) { (void)old; return imp_implementationWithBlock(^BOOL(UIViewController *me) { (void)me; return YES; }); });
+        }
+
+        // 2) Hide the old iOS floating dock.
+        for (NSString *name in @[@"SBFloatingDockView", @"SBDockView"]) {
+            Class c = NSClassFromString(name); if (!c) continue;
+            SEL ls = @selector(layoutSubviews);
+            A8Hook(c, ls, ^IMP(IMP old) { return imp_implementationWithBlock(^(UIView *me) {
+                ((void (*)(id, SEL))old)(me, ls);
+                me.hidden = YES;
+            }); });
+        }
+
+        // 3) Give Control Center our Liquid Glass colour wash (toggles keep working).
+        Class cc = NSClassFromString(@"CCUIControlCenterViewController");
+        if (cc) {
+            SEL seen = @selector(viewDidAppear:);
+            A8Hook(cc, seen, ^IMP(IMP old) { return imp_implementationWithBlock(^(UIViewController *me, BOOL slowly) {
+                ((void (*)(id, SEL, BOOL))old)(me, seen, slowly);
+                if ([me.view viewWithTag:8080]) return;
+                UIView *wash = [[UIView alloc] initWithFrame:me.view.bounds];
+                wash.tag = 8080; wash.userInteractionEnabled = NO;
+                wash.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                CAGradientLayer *g = [CAGradientLayer layer]; g.frame = me.view.bounds;
+                g.colors = @[ (id)[A8Teal() colorWithAlphaComponent:0.30].CGColor,
+                              (id)[A8Lime() colorWithAlphaComponent:0.14].CGColor,
+                              (id)[A8Purple() colorWithAlphaComponent:0.26].CGColor ];
+                g.startPoint = CGPointMake(0, 0); g.endPoint = CGPointMake(1, 1);
+                [wash.layer addSublayer:g];
+                [me.view addSubview:wash];
             }); });
         }
     }
